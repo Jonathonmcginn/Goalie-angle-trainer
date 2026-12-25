@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goalie angle trainer</title>
+<style>
+:root{--bg:#fff;--ink:#10243e;--ice:#eef6fa;--red:#c8102e;--blue:#1d5fb4}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1b2d;--ink:#e8f1f8;--ice:#172a42;--red:#ff5a6e;--blue:#6aa9ff}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:20px}
+h1{font:800 2rem/1.1 "Arial Narrow",system-ui,sans-serif;margin:0 0 8px}
+svg{width:100%;background:var(--ice);border-radius:28px 28px 4px 4px;touch-action:none;cursor:grab}
+input{width:100%;accent-color:var(--blue)}
+output{display:block;font-size:1.4rem;font-weight:700;margin:12px 0 4px}
+.me{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;border:0;padding:0;margin:0 0 16px}
+.me input,select{box-sizing:border-box;width:100%;font:inherit;padding:6px;color:var(--ink);background:var(--ice);border:1px solid var(--blue);border-radius:6px}
+</style>
+</head>
+<body>
+<main>
+<h1>Find your angle</h1>
+<p>Drag the puck (or select the rink and use arrow keys), then change your depth to see how much of the net you take away.</p>
+<fieldset class="me">
+<legend>Your measurements. Arm: shoulder to fingertips. Leg: hip to floor.</legend>
+<label>Height (inches)<input type="number" id="ht" value="70" min="36" max="84"></label>
+<label>Weight (lb)<input type="number" id="wt" value="170" min="50" max="300"></label>
+<label>Arm length (inches)<input type="number" id="arm" value="28" min="15" max="40"></label>
+<label>Leg length (inches)<input type="number" id="leg" value="33" min="18" max="46"></label>
+<label>Position<select id="pose"><option value="stand">Standing</option><option value="fly">Butterfly</option></select></label>
+</fieldset>
+<label for="play">Game situation</label>
+<select id="play">
+<option value="5">Shooter alone, no pass option</option>
+<option value="3" selected>Shooter with a passing option (2-on-1)</option>
+<option value="4">Point shot through traffic</option>
+<option value="2">Puck carrier driving to the net</option>
+</select>
+<svg id="rink" viewBox="-42.5 -6 85 74" tabindex="0" role="application" aria-label="Rink diagram. Arrow keys move the puck.">
+  <path d="M-42.5 0H42.5" stroke="var(--red)" stroke-width=".3"/>
+  <g fill="none" stroke="var(--red)" stroke-width=".25"><circle cx="-22" cy="20" r="15"/><circle cx="-22" cy="20" r="1" fill="var(--red)"/><path d="M-39 18H-37M-39 22H-37M-7 18H-5M-7 22H-5M-26 19H-23V16M-18 19H-21V16M-26 21H-23V24M-18 21H-21V24"/><circle cx="22" cy="20" r="15"/><circle cx="22" cy="20" r="1" fill="var(--red)"/><path d="M5 18H7M5 22H7M37 18H39M37 22H39M18 19H21V16M26 19H23V16M18 21H21V24M26 21H23V24"/></g>
+  <path d="M-42.5 64H42.5" stroke="var(--blue)" stroke-width="1"/>
+  <path d="M-4 0V4.5Q0 7.5 4 4.5V0" fill="var(--blue)" fill-opacity=".2" stroke="var(--red)" stroke-width=".25"/>
+  <path d="M-3 0V-3H3V0" fill="none" stroke="var(--red)" stroke-width=".5"/>
+  <path id="cone" fill="var(--red)" fill-opacity=".13"/>
+  <path id="mid" stroke="var(--ink)" stroke-width=".15" stroke-dasharray=".8"/>
+  <circle id="best" r="1.2" fill="none" stroke="var(--ink)" stroke-width=".3"/>
+  <path id="reach" stroke="var(--blue)" stroke-width=".25" stroke-dasharray=".5"/>
+  <path id="goalie" stroke="var(--blue)" stroke-width="1.4" stroke-linecap="round"/>
+  <g id="players" font-size="2.4" font-weight="700" text-anchor="middle"></g>
+  <circle id="puck" r="1.1" fill="var(--ink)"/>
+</svg>
+<p><small>A is the second attacker, D is a defenseman, and the red dashed line is the passing lane.</small></p>
+<p id="team" aria-live="polite"></p>
+<label for="depth">Depth from the goal line</label>
+<input id="depth" type="range" min="0.5" max="8" step="0.1" value="3">
+<output id="score" aria-live="polite"></output>
+<div id="tip"></div>
+<p><strong id="rec" aria-live="polite"></strong></p>
+<button type="button" id="go">Move to recommended depth</button>
+<p><small>The solid line is your estimated body or pad width, and the dotted line is how far your arms reach. The recommended spot is a general starting point, so follow your coach’s system. These are rough estimates in a flat view: it ignores shot height, the five-hole, and your movement. Coming out further covers more net but makes a pass across harder to reach.</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let p={x:12,y:24};
+function draw(){
+  const l=Math.hypot(p.x+3,p.y), r=Math.hypot(p.x-3,p.y);
+  const bx=-3+6*l/(l+r);               // where the angle bisector meets the goal line
+  const len=Math.hypot(p.x-bx,p.y), ux=(p.x-bx)/len, uy=p.y/len;
+  const d=Math.min(+$('depth').value/uy, len-2);
+  const gx=bx+ux*d, gy=uy*d;
+  // Estimated sizes, converted from inches to feet
+  const num=id=>{const e=$(id);return Math.max(+e.min,Math.min(+e.max,+e.value||+e.defaultValue))};
+  const ht=num('ht'), fly=$('pose').value==='fly';
+  const wide=fly ? 1.7*num('leg')+8 : .25*ht+.04*num('wt')+12;
+  const h=wide/24;
+  const far=(.13*ht+num('arm')+8)/12;  // half shoulders + arm + glove
+  const ends=[[gx-uy*h,gy+ux*h],[gx+uy*h,gy-ux*h]];
+  const shadow=ends.map(([x,y])=>p.x+(x-p.x)*p.y/(p.y-y)).sort((a,b)=>a-b);
+  const pct=Math.round(Math.max(0,Math.min(3,shadow[1])-Math.max(-3,shadow[0]))/6*100);
+  $('cone').setAttribute('d',`M${p.x} ${p.y}L-3 0H3Z`);
+  $('mid').setAttribute('d',`M${p.x} ${p.y}L${bx} 0`);
+  $('goalie').setAttribute('d',`M${ends[0]}L${ends[1]}`);
+  $('reach').setAttribute('d',`M${gx-uy*far} ${gy+ux*far}L${gx+uy*far} ${gy-ux*far}`);
+  // Recommended depth: start from the situation, then adjust for size and puck distance
+  const size=(70-ht)*.06+(28-num('arm'))*.03+(33-num('leg'))*.03+(170-num('wt'))*.003;
+  let best=+$('play').value+Math.max(-1,Math.min(1,size));
+  if(len<12) best=Math.min(best,2.5);
+  best=Math.round(Math.max(1,Math.min(7,best,(len-2)*uy))*10)/10;
+  $('best').setAttribute('cx',bx+ux*best/uy); $('best').setAttribute('cy',best);
+  const spot=best<2?'deep, near your goal line':best<4?'in the middle of the crease':best<=5.5?'near the top of the crease':'just outside the crease';
+  $('rec').textContent=`Recommended (open circle): ${spot}, about ${best} ft out from the goal line.`;
+  $('go').onclick=()=>{$('depth').value=best;draw()};
+  // Second attacker (A) and defensemen (D), mirrored to the puck side
+  const s=p.x<0?-1:1, play=$('play').value, between=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+  const puck=[p.x,p.y], net=[0,3];
+  let a2=null, d1, d2, note;
+  if(play==='3'){a2=[-s*10,Math.max(9,p.y*.6)];d1=between(puck,a2,.5);d2=null;note='The lone D takes away the pass while you take the shooter.'}
+  else if(play==='4'){a2=between(net,puck,Math.min(.4,7/len));d1=[a2[0]-s*2.5,a2[1]-1];d2=between(puck,net,.15);note='One D ties up the screen at the net front while the other closes on the shooter.'}
+  else if(play==='2'){a2=[-s*5,8];d1=between(puck,net,.35);d2=[-s*7.5,6.5];note='One D angles the puck carrier wide. The other covers the attacker driving the far post.'}
+  else{d1=between(puck,net,.25);d2=[-s*4,9];note='One D pressures the shooter and keeps a stick in the lane. The other guards the front of the net.'}
+  const mark=([x,y],t,c)=>`<circle cx="${x}" cy="${y}" r="2" fill="var(${c})"/><text x="${x}" y="${y+.85}" fill="var(--bg)">${t}</text>`;
+  $('players').innerHTML=(a2?`<path d="M${puck}L${a2}" stroke="var(--red)" stroke-width=".3" stroke-dasharray="1.5"/>`+mark(a2,'A','--red'):'')+mark(d1,'D','--blue')+(d2?mark(d2,'D','--blue'):'');
+  $('team').textContent=note;
+  $('puck').setAttribute('cx',p.x); $('puck').setAttribute('cy',p.y);
+  $('score').textContent=`${pct}% of the net’s width ${fly?'covered low':'blocked'}`;
+  $('tip').textContent = gy<1.5 ? 'Deep in the net: shooters can see room on both sides.'
+    : gy>5.5 ? 'Aggressive: be ready to recover if the puck is passed.'
+    : 'A balanced depth. Stay square, with your chest facing the puck.';
+}
+function move(x,y){p={x:Math.max(-40,Math.min(40,x)),y:Math.max(4,Math.min(62,y))};draw()}
+const rink=$('rink');
+function point(e){const q=new DOMPoint(e.clientX,e.clientY).matrixTransform(rink.getScreenCTM().inverse());move(q.x,q.y)}
+rink.onpointerdown=e=>{rink.setPointerCapture(e.pointerId);point(e)};
+rink.onpointermove=e=>{if(e.buttons)point(e)};
+rink.onkeydown=e=>{const k={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(k){e.preventDefault();move(p.x+k[0],p.y+k[1])}};
+document.querySelectorAll('input,select').forEach(e=>e.oninput=draw);
+draw();
+</script>
+</body>
+</html>
